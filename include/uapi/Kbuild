@@ -14,3 +14,11 @@ ifeq ($(wildcard $(objtree)/arch/$(SRCARCH)/include/generated/uapi/asm/kvm_para.
 no-export-headers += linux/kvm_para.h
 endif
 endif
+
+# bionic ships sanitized copies of the libc-owned type definitions under
+# bionic/libc/kernel/uapi, and userspace must resolve to those. Legacy
+# Make modules (the QTI audio HAL and friends) put usr/include ahead of
+# the bionic directories with -I, so exporting the raw uapi versions
+# breaks them with struct sigaction / struct sched_param redefinitions.
+no-export-headers += asm-generic/signal.h
+no-export-headers += linux/sched/types.h
