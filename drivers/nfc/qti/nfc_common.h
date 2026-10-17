@@ -228,6 +228,8 @@ struct nfc_dev {
 	bool nfc_ven_enabled;
 	bool is_vreg_enabled;
 	bool is_ese_session_active;
+	/* set by flush() to abort a read blocked on the NFCC interrupt */
+	bool release_read;
 	union {
 		struct i2c_dev i2c_dev;
 		struct i3c_dev i3c_dev;

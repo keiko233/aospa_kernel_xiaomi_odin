@@ -150,6 +150,10 @@ ssize_t nfc_i2c_dev_read(struct file *filp, char __user *buf,
 		}
 		while (1) {
 			ret = 0;
+			if (nfc_dev->release_read) {
+				ret = -EAGAIN;
+				goto err;
+			}
 			if (!i2c_dev->irq_enabled) {
 				i2c_dev->irq_enabled = true;
 				enable_irq(i2c_dev->client->irq);
@@ -164,6 +168,11 @@ ssize_t nfc_i2c_dev_read(struct file *filp, char __user *buf,
 				}
 			}
 			i2c_disable_irq(nfc_dev);
+
+			if (nfc_dev->release_read) {
+				ret = -EAGAIN;
+				goto err;
+			}
 
 			if (gpio_get_value(nfc_dev->gpio.irq))
 				break;
@@ -259,12 +268,42 @@ out:
 	return ret;
 }
 
+/**
+ * nfc_i2c_dev_flush()
+ *
+ * Release a read that is blocked waiting for the NFCC interrupt, so the
+ * HAL can close the device while the NFCC is silent (e.g. after it was
+ * switched to firmware download mode) and reopen it.
+ *
+ * Return: 0
+ */
+static int nfc_i2c_dev_flush(struct file *filp, fl_owner_t id)
+{
+	struct nfc_dev *nfc_dev = filp->private_data;
+
+	if (!nfc_dev)
+		return 0;
+
+	if (!mutex_trylock(&nfc_dev->read_mutex)) {
+		nfc_dev->release_read = true;
+		i2c_disable_irq(nfc_dev);
+		wake_up(&nfc_dev->read_wq);
+		pr_debug("%s: waiting for release of blocked read\n", __func__);
+		mutex_lock(&nfc_dev->read_mutex);
+		nfc_dev->release_read = false;
+	}
+	mutex_unlock(&nfc_dev->read_mutex);
+
+	return 0;
+}
+
 static const struct file_operations nfc_i2c_dev_fops = {
 	.owner = THIS_MODULE,
 	.llseek = no_llseek,
 	.read = nfc_i2c_dev_read,
 	.write = nfc_i2c_dev_write,
 	.open = nfc_dev_open,
+	.flush = nfc_i2c_dev_flush,
 	.release = nfc_dev_close,
 	.unlocked_ioctl = nfc_dev_ioctl,
 };
